@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Code2College × DRW Challenge — a browser-based Chessboard API Trainer: design an API, reason under uncertainty, and optimize your command loop to collect coins and reach an exit." />
+  <meta name="color-scheme" content="light dark" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%2314324a'/%3E%3Ccircle cx='50' cy='50' r='26' fill='%2353b7f6'/%3E%3C/svg%3E" />
+  <title>Code2College X DRW Challenge</title>
+  <style>
+    :root {
+      --navy: #14324a; --navy-2:#0e2334; --sky:#53b7f6; --sky-2:#7fd0ff;
+      --bg:#0e2334; --card:#123148; --muted:#5b7283; --text:#0e2334; /* default text for white panels */
+      --text-invert:#e9f2f9; --accent:var(--sky);
+      --good:#3ad37a; --warn:#f5c04d; --bad:#ef6b6b; --coin:#ffd24d; --exit:#1a3246;
+      --board-light:#edf6ff; --board-dark:#b7d2e8;
+    }
+    *{box-sizing:border-box} html,body{height:100%}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Helvetica Neue",Arial,"Noto Sans";background:linear-gradient(180deg,var(--bg),#0b1e2c 35% 65%,var(--bg));color:var(--text-invert)}
+
+    /* Header: white background */
+    header{padding:18px clamp(16px,3vw,32px);border-bottom:1px solid rgba(20,50,74,.15);position:sticky;top:0;background:#ffffff;color:var(--text);z-index:5}
+    .brand{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+    .brand-logos{display:flex;align-items:center;gap:14px}
+    .brand-logos img{height:38px;object-fit:contain}
+    header h1{margin:4px 0 2px;font-size:clamp(18px,2.1vw,26px);letter-spacing:.2px;color:var(--text)}
+    header p{margin:0;color:#3a5569}
+
+    /* Layout */
+    .container{display:grid;gap:16px;padding:16px;grid-template-columns:280px 1fr 340px}
+    @media (max-width:1200px){.container{grid-template-columns:1fr}}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(255,255,255,.92));border:1px solid rgba(20,50,74,.18);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.15);color:#18364a}
+    .card h2{margin-top:0;font-size:18px;letter-spacing:.2px}
+    .muted{color:#5b7283}
+
+    /* Controls */
+    .rules{display:grid;gap:10px}
+    .rules label{display:flex;gap:10px;align-items:start}
+    .rules input[type="checkbox"]{margin-top:3px}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    button,select,input[type="text"],details summary{background:#f5f9fd;color:#14324a;border:1px solid rgba(20,50,74,.25);border-radius:10px;padding:10px 12px;font-size:14px}
+    button{cursor:pointer}
+    button.primary{background:var(--accent);color:#06243a;border-color:transparent;font-weight:700}
+    button.success{background:#2dd4bf;color:#062a25;border-color:transparent;font-weight:700}
+    button.ghost{background:transparent}
+    button:disabled{opacity:.6;cursor:not-allowed}
+
+    /* Board area */
+    .grid-wrap{display:grid;grid-template-columns:24px 1fr;gap:8px;align-items:start}
+    .grid{width:min(72vmin,680px);aspect-ratio:1/1;display:grid;grid-template-columns:repeat(8,1fr);border:6px solid rgba(20,50,74,.25);border-radius:12px;overflow:hidden;background:#0c2030}
+    .sq{position:relative;display:grid;place-items:center;font-weight:700;user-select:none}
+    .light{background:var(--board-light)} .dark{background:var(--board-dark)}
+
+    /* Row legend aligned to rows (left side) */
+    .legend-rows{display:grid;grid-template-rows:repeat(8,1fr);gap:0;height:min(72vmin,680px);}
+    .legend-rows div{display:grid;place-items:center;color:#14324a;font-weight:700}
+
+    /* Column legend (A–H) under board */
+    .legend-cols{width:min(72vmin,680px);display:grid;grid-template-columns:repeat(8,1fr);gap:0;margin:6px 0 0 32px}
+    .legend-cols div{display:grid;place-items:center;color:#000000;font-weight:800}
+
+    /* Pieces */
+    .piece{position:absolute;inset:0;display:grid;place-items:center}
+    .coin{width:64%;aspect-ratio:1;border-radius:999px;background:radial-gradient(circle at 30% 30%,#ffffff70,transparent 40%),linear-gradient(145deg,#ffe89e,#e8b11c);border:2px solid #a47b0b;box-shadow:inset 0 3px 8px #0005}
+    .exit{width:68%;height:38%;border-radius:999px;background:radial-gradient(circle at 40% 30%,#ffffff40,transparent 40%),linear-gradient(#274055,#0e2334);border:2px solid #061825;box-shadow:inset 0 3px 8px #0006}
+    .player{width:70%;aspect-ratio:1;border-radius:6px;background:linear-gradient(180deg,var(--sky-2),var(--sky));box-shadow:0 6px 12px #0007;border:2px solid #0b4b73}
+
+    /* HUD + transcript */
+    .hud{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    .stat{background:#f5f9fd;border:1px solid rgba(20,50,74,.25);border-radius:10px;padding:10px;text-align:center;color:#14324a}
+    .stat strong{display:block;font-size:22px}
+    .flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .transcript{height:280px;overflow:auto;background:#f5f9fd;border:1px solid rgba(20,50,74,.25);border-radius:10px;padding:10px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;color:#0e2334}
+    .row{display:flex;gap:8px;align-items:baseline}
+    .row .cmd{color:#0e2334}
+    .row .resp{color:#136b4a}
+
+    details{border:1px solid rgba(20,50,74,.25);border-radius:10px;padding:10px;background:#f5f9fd;color:#0e2334}
+    details summary{cursor:pointer;font-weight:700}
+    .pill{display:inline-grid;place-items:center;border-radius:999px;padding:4px 8px;font-size:12px;background:#f5f9fd;border:1px solid rgba(20,50,74,.25);color:#14324a}
+    .note{color:#5b7283;font-size:13px}
+    .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;background:#f5f9fd;border:1px solid rgba(20,50,74,.25);border-radius:6px;padding:2px 6px;color:#0e2334}
+
+    /* Overlay */
+    .overlay{position:fixed;inset:0;display:none;place-items:center;background:rgba(2,12,20,.45);backdrop-filter:blur(3px);z-index:50}
+    .overlay.show{display:grid}
+    .modal{width:min(680px,92vw);background:linear-gradient(180deg,#ffffff,#f4f9ff);border:1px solid rgba(20,50,74,.25);border-radius:16px;padding:20px;box-shadow:0 30px 60px rgba(0,0,0,.2);color:#0e2334}
+    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+    .stats .stat{background:#f5f9fd}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logos">
+        <img src="https://code2college.org/wp-content/uploads/2023/05/code2college-mark.svg" alt="Code2College logo" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'Code2College',style:'font-weight:700;color:#14324a;font-size:18px'}))"/>
+        <span style="color:#14324a;font-weight:700">×</span>
+        <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQvwXa8618bT46NhQpSTk1tyh--BuwsOVDPRQ&s" alt="DRW logo" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'DRW',style:'font-weight:800;color:#14324a;font-size:20px;letter-spacing:1px'}))"/>
+      </div>
+      <div>
+        <h1>Code2College X DRW Challenge</h1>
+        <p class="muted">Chessboard API Trainer: design an API, reason under uncertainty, and optimize your command loop.</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- LEFT: Rules & Guide -->
+    <aside class="card">
+      <h2>Step 1 — Start With No API</h2>
+      <p class="muted">Play a round with movement only. Then enable rules to see how information changes your efficiency.</p>
+
+      <div class="rules" id="ruleToggles">
+        <label><input type="checkbox" data-rule="whatAt"> Enable: <span class="pill">What is at ⟨coord⟩?</span></label>
+        <label><input type="checkbox" data-rule="nearestCoin"> Enable: <span class="pill">Nearest coin</span></label>
+        <label><input type="checkbox" data-rule="nearestExit"> Enable: <span class="pill">Nearest exit</span></label>
+        <label><input type="checkbox" data-rule="nearestCoinDir"> Enable: <span class="pill">Nearest coin in ⟨direction⟩</span></label>
+        <label><input type="checkbox" data-rule="nearestExitDir"> Enable: <span class="pill">Nearest exit in ⟨direction⟩</span></label>
+        <label><input type="checkbox" data-rule="countCoins"> Enable: <span class="pill">How many coins remain?</span></label>
+        <label><input type="checkbox" data-rule="countExits"> Enable: <span class="pill">How many exits remain?</span></label>
+        <label><input type="checkbox" data-rule="undo"> Enable: <span class="pill">Undo (costs 3)</span></label>
+      </div>
+
+      <hr style="border-color:rgba(20,50,74,.2)">
+      <h2>Thinking Like Engineers</h2>
+      <ul class="muted">
+        <li><strong>Understand terms</strong>: Understand how each command works. Weigh the pros and cons of issuing any command.</li>
+        <li><strong>Atomic commands</strong>: One meaning, one response.</li>
+        <li><strong>Optimize loop</strong>: Query → Decide → Move. Minimize commands/coin.</li>
+        <li><strong>Track state</strong>: Mark confirmed squares; avoid re‑querying.</li>
+        <li><strong>Plan finish</strong>: Route to an exit as you collect the last coins.</li>
+      </ul>
+    </aside>
+
+    <!-- CENTER: Board & Controls -->
+    <main class="card">
+      <div class="hud">
+        <div class="stat"><span>Score</span><strong id="score">0</strong><span class="note">+20/coin, -1/cmd, Undo -3</span></div>
+        <div class="stat"><span>Coins</span><strong id="coins">0</strong><span class="note">remaining</span></div>
+        <div class="stat"><span>Commands</span><strong id="commands">0</strong><span class="note">issued</span></div>
+      </div>
+
+      <div class="controls" style="margin-top:12px">
+        <button class="primary" id="newGameBtn">New Game</button>
+        <button class="ghost" id="peekBtn" title="Toggle reveal (instructor)">Reveal / Hide Board</button>
+        <label class="muted">Seed <input type="text" id="seedInput" placeholder="random" style="width:120px"></label>
+        <label class="muted">Coins <input type="text" id="coinInput" value="9" style="width:52px"></label>
+        <label class="muted">Exits <input type="text" id="exitInput" value="3" style="width:52px"></label>
+        <span class="note">Player starts at <span class="kbd">A1</span>. Moves are <strong>direction + steps</strong>.</span>
+      </div>
+
+      <!-- Board + Legends -->
+      <div style="display:grid;grid-template-rows:auto auto;gap:6px;margin-top:12px">
+        <div class="grid-wrap">
+          <div class="legend-rows" id="ranks"></div>
+          <div class="grid" id="grid"></div>
+        </div>
+        <div class="legend-cols" id="files"></div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h2>Issue a Command</h2>
+        <div class="flex">
+          <select id="cmdSelect">
+            <option value="moveDir">Move &lt;direction&gt; &lt;n&gt;</option>
+            <option value="whatAt">What is at ⟨coord⟩?</option>
+            <option value="nearestCoin">Where is the nearest coin?</option>
+            <option value="nearestExit">Where is the nearest exit?</option>
+            <option value="nearestCoinDir">Nearest coin in ⟨direction⟩</option>
+            <option value="nearestExitDir">Nearest exit in ⟨direction⟩</option>
+            <option value="countCoins">How many coins remain?</option>
+            <option value="countExits">How many exits remain?</option>
+            <option value="undo">Undo</option>
+          </select>
+          <input type="text" id="argInput" placeholder="For move: e.g., ne 3. For whatAt: D6. For nearest-in-direction: ne/nw/se/sw/up/down/left/right" style="flex:1;min-width:260px"/>
+          <button id="sendBtn" class="success">Send</button>
+        </div>
+        <p class="note" style="margin-top:8px">Directions: <span class="kbd">up/down/left/right/ne/nw/se/sw</span>. For moves, supply steps (1–7). Coordinates use chess style (A–H × 1–8).</p>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
+        <div class="card">
+          <h2>Transcript</h2>
+          <div id="transcript" class="transcript" aria-live="polite"></div>
+        </div>
+        <div class="card">
+          <h2>Notes & Strategy</h2>
+          <ul class="muted">
+            <li>Loop: <strong>Nearest coin</strong> → <strong>Move dir+steps</strong> → repeat.</li>
+            <li>Validate risky long moves with <strong>What is at</strong> if enabled.</li>
+            <li>Endgame: switch to <strong>Nearest exit</strong> and finish cleanly.</li>
+            <li>Touching an exit anywhere on the path ends the game immediately.</li>
+          </ul>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT: Help & Reference -->
+    <aside class="card">
+      <h2>Reference</h2>
+      <ul class="muted">
+        <li><strong>Board</strong>: 8×8, coordinates A1 (bottom‑left) → H8 (top‑right).</li>
+        <li><strong>Movement</strong>: direction + steps along rank/file/diagonal.</li>
+        <li><strong>Collection</strong>: coins collected when passing through/landing.</li>
+        <li><strong>Exit</strong>: touching an exit on path ends the game.</li>
+        <li><strong>Distance</strong>: “nearest” uses Chebyshev (queen) distance.</li>
+      </ul>
+      <h2>Scoring</h2>
+      <ul class="muted">
+        <li>+20 points per coin collected</li>
+        <li>-1 point per command issued</li>
+        <li><em>Undo</em> costs 3 total (1 cmd + 2 penalty)</li>
+      </ul>
+    </aside>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h2>🎯 Game Over</h2>
+      <p class="muted" id="finalMsg">You reached an exit. Here's how you did:</p>
+      <div class="stats">
+        <div class="stat"><span>Final Score</span><strong id="finalScore">0</strong></div>
+        <div class="stat"><span>Coins Collected</span><strong id="finalCoins">0</strong></div>
+        <div class="stat"><span>Commands Used</span><strong id="finalCmds">0</strong></div>
+      </div>
+      <div class="flex">
+        <button class="primary" id="playAgainBtn">Play Again</button>
+        <button class="ghost" id="closeOverlayBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // --- Utilities -------------------------------------------------------------
+  const ABC=['A','B','C','D','E','F','G','H'];
+  const DIRS={ up:[0,1], down:[0,-1], left:[-1,0], right:[1,0], ne:[1,1], nw:[-1,1], se:[1,-1], sw:[-1,-1] };
+  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+  const inside=(x,y)=>x>=0&&x<8&&y>=0&&y<8;
+  const toIdx=(coord)=>{ if(!/^([A-Ha-h])[1-8]$/.test(coord||'')) return null; const c=coord.toUpperCase(); return [ABC.indexOf(c[0]), parseInt(c[1],10)-1]; };
+  const toCoord=([x,y])=>ABC[x]+(y+1);
+  const chebyshev=(a,b)=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]));
+  const stepPath=(from,dir,steps)=>{ const d=DIRS[dir]; if(!d) return null; const out=[]; let x=from[0],y=from[1]; for(let i=0;i<steps;i++){ x+=d[0]; y+=d[1]; if(!inside(x,y)) return null; out.push([x,y]); } return out; };
+  function PRNG(seed){ let s=seed>>>0 || (Math.random()*0xFFFFFFFF)>>>0; return ()=>{ s^=s<<13; s^=s>>>17; s^=s<<5; return (s>>>0)/4294967296; }; }
+
+  // --- Game State ------------------------------------------------------------
+  const state={ seed:null, rand:Math.random, coins:new Set(), exits:new Set(), player:[0,0], revealed:false, score:0, commands:0, history:[], initialCoins:0, rules:{ whatAt:false, nearestCoin:false, nearestExit:false, nearestCoinDir:false, nearestExitDir:false, countCoins:false, countExits:false, undo:false } };
+  const keyOf=(p)=>p[0]+","+p[1]; const fromKey=(k)=>k.split(',').map(n=>+n);
+
+  function hashSeed(s){ s=String(s); let h=2166136261>>>0; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; }
+  function placeRandom(targetSet,count,used){ let placed=0,guard=0; while(placed<count&&guard<1e4){ guard++; const x=Math.floor(state.rand()*8), y=Math.floor(state.rand()*8); const k=x+","+y; if(used.has(k)) continue; used.add(k); targetSet.add(k); placed++; } }
+
+  // --- Rendering references (single declaration) -----------------------------
+  const gridEl=document.getElementById('grid');
+  const ranksEl=document.getElementById('ranks');
+  const filesEl=document.getElementById('files');
+  const transcriptEl=document.getElementById('transcript');
+  const scoreEl=document.getElementById('score');
+  const coinsEl=document.getElementById('coins');
+  const cmdsEl=document.getElementById('commands');
+
+  function reset(seed,numCoins=9,numExits=3){
+    state.seed=seed||null;
+    state.rand=seed?PRNG(hashSeed(seed)):Math.random;
+    state.coins=new Set(); state.exits=new Set();
+    state.player=[0,0]; state.revealed=false; state.score=0; state.commands=0; state.history=[];
+    state.initialCoins=clamp(parseInt(numCoins,10)||9,0,30);
+    transcriptEl.innerHTML='';
+    hideGameOver();
+    const used=new Set([keyOf(state.player)]);
+    const total=state.initialCoins; const ex=clamp(parseInt(numExits,10)||3,1,10);
+    placeRandom(state.coins,total,used); placeRandom(state.exits,ex,used);
+    render(); logNote('New game started. Player at A1.');
+  }
+
+  // --- Rendering -------------------------------------------------------------
+  function buildBoardOnce(){
+    // Row markers 1–8 aligned with rows (top→bottom = 8→1)
+    ranksEl.innerHTML='';
+    for(let r=8;r>=1;r--){ const d=document.createElement('div'); d.textContent=r; ranksEl.appendChild(d); }
+    // Board squares
+    gridEl.innerHTML='';
+    for(let y=7;y>=0;y--){ for(let x=0;x<8;x++){ const sq=document.createElement('div'); sq.className='sq '+(((x+y)%2)?'dark':'light'); sq.dataset.x=x; sq.dataset.y=y; sq.title=toCoord([x,y]); gridEl.appendChild(sq);} }
+    // Column markers a–h (black)
+    filesEl.innerHTML='';
+    for(let i=0;i<8;i++){ const d=document.createElement('div'); d.textContent=String.fromCharCode(97+i); filesEl.appendChild(d); }
+  }
+
+  function placeShape([x,y],type){ const sq=document.querySelector(`.sq[data-x="${x}"][data-y="${y}"]`); if(!sq) return; const p=document.createElement('div'); p.className='piece'; const inner=document.createElement('div'); inner.className=type; p.appendChild(inner); sq.appendChild(p); }
+
+  function render(){ scoreEl.textContent=state.score; coinsEl.textContent=state.coins.size; cmdsEl.textContent=state.commands; document.querySelectorAll('.piece').forEach(p=>p.remove()); if(state.revealed){ for(const k of state.coins){ placeShape(fromKey(k),'coin'); } for(const k of state.exits){ placeShape(fromKey(k),'exit'); } } placeShape(state.player,'player'); }
+
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+  function log(cmd,resp){ state.commands++; const row=document.createElement('div'); row.className='row'; row.innerHTML=`<span class="cmd">&gt; ${escapeHtml(cmd)}</span> <span class="muted">→</span> <span class="resp">${escapeHtml(resp)}</span>`; transcriptEl.appendChild(row); transcriptEl.scrollTop=transcriptEl.scrollHeight; render(); }
+  function logNote(text){ const row=document.createElement('div'); row.className='row'; row.innerHTML=`<span class="muted">${escapeHtml(text)}</span>`; transcriptEl.appendChild(row); transcriptEl.scrollTop=transcriptEl.scrollHeight; }
+
+  // --- Rules / Commands ------------------------------------------------------
+  const cmdSelect=document.getElementById('cmdSelect');
+  const argInput=document.getElementById('argInput');
+
+  function isEnabled(kind){ switch(kind){ case 'moveDir': return true; case 'whatAt': return state.rules.whatAt; case 'nearestCoin': return state.rules.nearestCoin; case 'nearestExit': return state.rules.nearestExit; case 'nearestCoinDir': return state.rules.nearestCoinDir; case 'nearestExitDir': return state.rules.nearestExitDir; case 'countCoins': return state.rules.countCoins; case 'countExits': return state.rules.countExits; case 'undo': return state.rules.undo && state.history.length>0; default: return false; } }
+
+  function applyCommand(){ const kind=cmdSelect.value; const arg=argInput.value.trim(); if(!isEnabled(kind)){ log(`Command: ${kind}`,'Unavailable'); return; } switch(kind){ case 'moveDir': doMoveDir(arg); break; case 'whatAt': doWhatAt(arg); break; case 'nearestCoin': answerNearest('coin'); break; case 'nearestExit': answerNearest('exit'); break; case 'nearestCoinDir': answerNearestDir('coin', arg); break; case 'nearestExitDir': answerNearestDir('exit', arg); break; case 'countCoins': answerCount('coins'); break; case 'countExits': answerCount('exits'); break; case 'undo': doUndo(); break; } }
+
+  // --- Command Implementations ----------------------------------------------
+  function saveHistory(){ state.history.push({ player:[...state.player], coins:new Set(state.coins), exits:new Set(state.exits), score:state.score }); }
+
+  function doUndo(){ if(!state.rules.undo || state.history.length===0){ log('Undo','Unavailable'); return; } const prev=state.history.pop(); state.player=prev.player; state.coins=prev.coins; state.exits=prev.exits; state.score=prev.score-3; log('Undo','Reversed'); }
+
+  function parseMoveArg(s){ const parts=(s||'').trim().split(/\s+/).filter(Boolean); if(parts.length===0) return null; const dir=parts[0].toLowerCase(); let n=1; if(parts.length>=2){ n=parseInt(parts[1],10); if(!Number.isFinite(n)) return null; } return {dir,n}; }
+
+  function doMoveDir(arg){ const parsed=parseMoveArg(arg); if(!parsed){ log(`Move ${arg||'?'}`, 'Invalid'); return; } const {dir,n}=parsed; if(!(dir in DIRS) || n<=0){ log(`Move ${dir} ${n}`, 'Invalid'); return; } const path=stepPath(state.player, dir, n); if(!path){ log(`Move ${dir} ${n}`, 'Impossible'); return; }
+    saveHistory(); let collected=0, gameOver=false; for(const sq of path){ const k=keyOf(sq); if(state.coins.has(k)){ state.coins.delete(k); collected++; } if(state.exits.has(k)){ gameOver=true; state.player=sq; break; } state.player=sq; }
+    state.score += (collected*20) - 1; if(gameOver){ log(`Move ${dir} ${n}`, 'Game over'); render(); showGameOver(); return; } log(`Move ${dir} ${n}`, collected? `Success (+${collected*20})` : 'Success'); }
+
+  function doWhatAt(coord){ const p=toIdx(coord); if(!p){ log(`What is at ${coord||'?'}?`,'Invalid'); return; } const k=keyOf(p); let resp='Nothing'; if(state.coins.has(k)) resp='Coin'; else if(state.exits.has(k)) resp='Exit'; state.score -= 1; log(`What is at ${toCoord(p)}?`, resp); }
+
+  function nearestOf(kind){ const pool=(kind==='coin')?state.coins:state.exits; if(!pool.size) return 'No match'; let best=null,bestd=Infinity; for(const k of pool){ const p=fromKey(k); const d=chebyshev(state.player,p); if(d<bestd){ bestd=d; best=p; } else if(d===bestd){ best=null; } } return best? toCoord(best) : 'Multiple'; }
+  function answerNearest(kind){ const res=nearestOf(kind); state.score -= 1; log(`Nearest ${kind}`, res); }
+  function raycast(firstDir){ const d=DIRS[firstDir]; if(!d) return []; const out=[]; let x=state.player[0]+d[0], y=state.player[1]+d[1]; while(inside(x,y)){ out.push([x,y]); x+=d[0]; y+=d[1]; } return out; }
+  function answerNearestDir(kind,dir){
+    dir=(dir||'').toLowerCase();
+    if(!(dir in DIRS)) { log(`Nearest ${kind} in ${dir || '?'}`, 'Invalid'); return; }
+    const pool=(kind==='coin')?state.coins:state.exits;
+    let hit=null;
+    for(const p of raycast(dir)){
+      if(pool.has(keyOf(p))){ hit=p; break; }
+    }
+    const res = hit ? toCoord(hit) : 'None found';
+    state.score -= 1;
+    log(`Nearest ${kind} in ${dir}`, res);
+  }
+  function answerCount(what){ const n=(what==='exits')? state.exits.size : state.coins.size; state.score -= 1; log(`How many ${what} remain?`, `${n}`); }
+
+  // --- Overlay controls ------------------------------------------------------
+  const overlayEl=document.getElementById('overlay');
+  const finalScoreEl=document.getElementById('finalScore');
+  const finalCoinsEl=document.getElementById('finalCoins');
+  const finalCmdsEl=document.getElementById('finalCmds');
+  const playAgainBtn=document.getElementById('playAgainBtn');
+  const closeOverlayBtn=document.getElementById('closeOverlayBtn');
+
+  function showGameOver(){ const collected=Math.max(0,state.initialCoins-state.coins.size); finalScoreEl.textContent=state.score; finalCoinsEl.textContent=collected; finalCmdsEl.textContent=state.commands; overlayEl.classList.add('show'); }
+  function hideGameOver(){ overlayEl.classList.remove('show'); }
+  playAgainBtn.addEventListener('click',()=>{ const seed=document.getElementById('seedInput').value.trim(); const coins=document.getElementById('coinInput').value.trim(); const exits=document.getElementById('exitInput').value.trim(); reset(seed||null, coins, exits); });
+  closeOverlayBtn.addEventListener('click', hideGameOver);
+
+  // --- Wiring ---------------------------------------------------------------
+  document.getElementById('newGameBtn').addEventListener('click',()=>{ const seed=document.getElementById('seedInput').value.trim(); const coins=document.getElementById('coinInput').value.trim(); const exits=document.getElementById('exitInput').value.trim(); reset(seed||null, coins, exits); });
+  document.getElementById('peekBtn').addEventListener('click',()=>{ state.revealed=!state.revealed; render(); });
+  document.getElementById('sendBtn').addEventListener('click',applyCommand);
+  document.addEventListener('keydown',(e)=>{ if(e.key==='Enter' && (document.activeElement===document.getElementById('argInput'))) applyCommand(); });
+
+  document.getElementById('ruleToggles').addEventListener('change',(e)=>{ if(e.target.matches('input[type="checkbox"][data-rule]')){ const k=e.target.getAttribute('data-rule'); state.rules[k]=e.target.checked; logNote(`Rule toggled: ${k} → ${e.target.checked? 'ON':'OFF'}`); } });
+
+  // --- Dev tests (console only; run by adding ?test to the URL) --------------
+  function devTests(){
+    try{
+      const snap={ player:[...state.player], coins:new Set(state.coins), exits:new Set(state.exits), score:state.score, commands:state.commands };
+      // Deterministic scene: player at D4
+      state.player=[3,3];
+      state.coins=new Set(['5,5','3,6']);        // F6 (ne), D7 (up)
+      state.exits=new Set(['3,0','6,3','3,5']);  // D1 (down), G4 (right), D6 (up)
+      // Spy on log WITHOUT touching the DOM/transcript so the live board stays clean
+      const logSpy=[]; const oldLog=log; log=(c,r)=>{ logSpy.push([c,r]); };
+      answerNearestDir('exit','up');     // nearest up is D6
+      answerNearestDir('exit','right');  // nearest right is G4
+      answerNearestDir('exit','left');   // none found
+      log=oldLog;
+      if(!/^D6$/.test(logSpy[0][1])) throw new Error('up should be D6, got '+logSpy[0][1]);
+      if(!/^G4$/.test(logSpy[1][1])) throw new Error('right should be G4, got '+logSpy[1][1]);
+      if(!/None found/i.test(logSpy[2][1])) throw new Error('left should be None found, got '+logSpy[2][1]);
+      // Restore the live game exactly as it was
+      state.player=snap.player; state.coins=snap.coins; state.exits=snap.exits; state.score=snap.score; state.commands=snap.commands; render();
+      console.log('%cDev tests passed: direction-specific nearest never returns Multiple','color:#0b4b73;font-weight:bold');
+    }catch(e){ console.error('Dev test failure:', e); }
+  }
+
+  // init
+  function init(){
+    buildBoardOnce();
+    reset(null,9,3);
+    if(/[?&]test(=|&|$)/.test(location.search)) devTests();
+  }
+  init();
+  </script>
+</body>
+</html>
